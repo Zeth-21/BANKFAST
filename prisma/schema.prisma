@@ -1,0 +1,173 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum EstadoAporte {
+  PAGADO
+  PENDIENTE
+}
+
+enum EstadoPrestamo {
+  VIGENTE
+  CANCELADO
+}
+
+enum EstadoCuota {
+  PENDIENTE
+  PAGADA
+}
+
+enum TipoMovimientoCaja {
+  APORTE
+  DESEMBOLSO
+  PAGO_CUOTA
+  AJUSTE
+}
+
+enum RolUsuario {
+  ADMIN
+  TESORERO
+}
+
+model Usuario {
+  id           Int        @id @default(autoincrement())
+  nombre       String
+  email        String     @unique
+  passwordHash String     @map("password_hash")
+  rol          RolUsuario @default(TESORERO)
+  activo       Boolean    @default(true)
+  creadoEn     DateTime   @default(now()) @map("creado_en")
+
+  @@map("usuarios")
+}
+
+model CicloJunta {
+  id               Int      @id @default(autoincrement())
+  nombre           String
+  aporteSemanal    Decimal  @default(20.00) @map("aporte_semanal") @db.Decimal(10, 2)
+  totalSemanas     Int      @default(53) @map("total_semanas")
+  tasaSemanal      Decimal  @default(0.0075) @map("tasa_semanal") @db.Decimal(6, 4)
+  multiploRedondeo Decimal  @default(0.50) @map("multiplo_redondeo") @db.Decimal(10, 2)
+  topePorNumero    Decimal  @default(1060.00) @map("tope_por_numero") @db.Decimal(10, 2)
+  fechaInicio      DateTime @map("fecha_inicio") @db.Date
+  fechaCierre      DateTime @map("fecha_cierre") @db.Date
+  activo           Boolean  @default(true)
+
+  numeros Numero[]
+
+  @@map("ciclos_junta")
+}
+
+model Titular {
+  id               Int      @id @default(autoincrement())
+  nombreCompleto   String   @map("nombre_completo")
+  telefonoWhatsapp String?  @map("telefono_whatsapp")
+  activo           Boolean  @default(true)
+  creadoEn         DateTime @default(now()) @map("creado_en")
+
+  numeros Numero[]
+
+  @@map("titulares")
+}
+
+model Numero {
+  id           Int     @id @default(autoincrement())
+  cicloId      Int     @map("ciclo_id")
+  titularId    Int     @map("titular_id")
+  codigo       String
+  etiqueta     String
+  topePrestamo Decimal @default(1060.00) @map("tope_prestamo") @db.Decimal(10, 2)
+  activo       Boolean @default(true)
+
+  ciclo     CicloJunta      @relation(fields: [cicloId], references: [id], onDelete: Restrict)
+  titular   Titular         @relation(fields: [titularId], references: [id], onDelete: Restrict)
+  aportes   AporteSemanal[]
+  prestamos Prestamo[]
+
+  @@unique([cicloId, codigo])
+  @@index([titularId])
+  @@map("numeros")
+}
+
+model AporteSemanal {
+  id           Int          @id @default(autoincrement())
+  numeroId     Int          @map("numero_id")
+  semanaNro    Int          @map("semana_nro")
+  fechaDomingo DateTime     @map("fecha_domingo") @db.Date
+  monto        Decimal      @default(20.00) @db.Decimal(10, 2)
+  estado       EstadoAporte @default(PENDIENTE)
+  pagadoEn     DateTime?    @map("pagado_en")
+
+  numero Numero @relation(fields: [numeroId], references: [id], onDelete: Restrict)
+
+  @@unique([numeroId, semanaNro])
+  @@index([semanaNro])
+  @@index([estado])
+  @@map("aportes_semanales")
+}
+
+model Prestamo {
+  id                  Int            @id @default(autoincrement())
+  codigo              String         @unique
+  numeroId            Int            @map("numero_id")
+  fechaDesembolso     DateTime       @map("fecha_desembolso") @db.Date
+  capital             Decimal        @db.Decimal(10, 2)
+  plazoSemanas        Int            @map("plazo_semanas")
+  tasaAplicada        Decimal        @default(0.0075) @map("tasa_aplicada") @db.Decimal(6, 4)
+  interesExactoTotal  Decimal        @map("interes_exacto_total") @db.Decimal(10, 2)
+  interesCobradoTotal Decimal        @map("interes_cobrado_total") @db.Decimal(10, 2)
+  totalADevolver      Decimal        @map("total_a_devolver") @db.Decimal(10, 2)
+  estado              EstadoPrestamo @default(VIGENTE)
+  creadoEn            DateTime       @default(now()) @map("creado_en")
+
+  numero Numero          @relation(fields: [numeroId], references: [id], onDelete: Restrict)
+  cuotas CuotaPrestamo[]
+
+  @@index([numeroId])
+  @@index([estado])
+  @@map("prestamos")
+}
+
+model CuotaPrestamo {
+  id               Int         @id @default(autoincrement())
+  prestamoId       Int         @map("prestamo_id")
+  nroCuota         Int         @map("nro_cuota")
+  fechaVencimiento DateTime    @map("fecha_vencimiento") @db.Date
+  saldoInicial     Decimal     @map("saldo_inicial") @db.Decimal(10, 2)
+  amortizacion     Decimal     @db.Decimal(10, 2)
+  interesExacto    Decimal     @map("interes_exacto") @db.Decimal(10, 2)
+  interesCobrado   Decimal     @map("interes_cobrado") @db.Decimal(10, 2)
+  cuotaCobrar      Decimal     @map("cuota_cobrar") @db.Decimal(10, 2)
+  difRedondeo      Decimal     @map("dif_redondeo") @db.Decimal(10, 2)
+  estado           EstadoCuota @default(PENDIENTE)
+  pagadoEn         DateTime?   @map("pagado_en")
+
+  prestamo Prestamo @relation(fields: [prestamoId], references: [id], onDelete: Restrict)
+
+  @@unique([prestamoId, nroCuota])
+  @@index([fechaVencimiento])
+  @@index([estado])
+  @@map("cuotas_prestamo")
+}
+
+model MovimientoCaja {
+  id              Int                @id @default(autoincrement())
+  fecha           DateTime           @db.Date
+  tipo            TipoMovimientoCaja
+  referenciaId    String             @map("referencia_id")
+  descripcion     String
+  montoEntrada    Decimal            @default(0.00) @map("monto_entrada") @db.Decimal(10, 2)
+  montoSalida     Decimal            @default(0.00) @map("monto_salida") @db.Decimal(10, 2)
+  saldoResultante Decimal            @map("saldo_resultante") @db.Decimal(10, 2)
+  creadoEn        DateTime           @default(now()) @map("creado_en")
+
+  @@index([fecha])
+  @@index([tipo])
+  @@map("movimientos_caja")
+}
